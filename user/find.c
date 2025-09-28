@@ -4,7 +4,7 @@
 #include "user/user.h"
 #include "kernel/fs.h"
 
-// 递归查找函数
+//递归查找函数
 void find(char *path, char *target) {
     char buf[512], *p;
     int fd;
@@ -22,15 +22,15 @@ void find(char *path, char *target) {
         return;
     }
 
-    // 检查当前路径是否匹配目标（无论是文件还是目录）
-    // 提取文件名/目录名
+    //检查当前路径是否匹配目标（无论是文件还是目录）
+    //提取文件名/目录名
     for (p = path + strlen(path); p >= path && *p != '/'; p--);
     p++;
     if (strcmp(p, target) == 0) {
         printf("%s\n", path);
     }
 
-    // 如果是目录，递归查找子项
+    //如果是目录，递归查找子项
     if (st.type == T_DIR) {
         if (strlen(path) + 1 + DIRSIZ + 1 > sizeof buf) {
             printf("find: path too long\n");
@@ -43,11 +43,11 @@ void find(char *path, char *target) {
         while (read(fd, &de, sizeof(de)) == sizeof(de)) {
             if (de.inum == 0) continue;
             if (strcmp(de.name, ".") == 0 || strcmp(de.name, "..") == 0) {
-                continue; // 跳过 . 和 ..
+                continue; //跳过 . 和 ..
             }
             memmove(p, de.name, DIRSIZ);
             p[DIRSIZ] = 0;
-            find(buf, target); // 递归查找子目录
+            find(buf, target); //递归查找子目录
         }
     }
     close(fd);
