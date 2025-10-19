@@ -20,8 +20,10 @@ uint64 sys_fork(void) { return fork(); }
 
 uint64 sys_wait(void) {
   uint64 p;
+  int flags;
   if (argaddr(0, &p) < 0) return -1;
-  return wait(p);
+  if (argint(1, &flags) < 0) return -1;
+  return wait(p, flags);
 }
 
 uint64 sys_sbrk(void) {
@@ -79,5 +81,46 @@ uint64 sys_rename(void) {
   struct proc *p = myproc();
   memmove(p->name, name, len);
   p->name[len] = '\0';
+  return 0;
+}
+
+//new added
+extern struct proc proc[NPROC];
+uint64
+sys_yield(void)
+{
+  struct proc *p = myproc();
+  struct proc *next_proc;
+  
+  uint64 start_addr = (uint64)&p->context;
+  uint64 end_addr = start_addr + sizeof(struct context);
+  printf("Save the context of the process to the memory region from address %p to %p\n", 
+         start_addr, end_addr);
+  
+  // 打印当前进程pid和用户态pc值
+  printf("Current running process pid is %d and user pc is %p\n", 
+         p->pid, p->trapframe->epc);
+  
+  // 寻找下一个RUNNABLE进程
+  int found = 0;
+  for (next_proc = proc; next_proc < &proc[NPROC]; next_proc++) {
+    acquire(&next_proc->lock);
+    if (next_proc != p && next_proc->state == RUNNABLE) {
+      // 打印下一个进程信息
+      printf("Next runnable process pid is %d and user pc is %p\n", 
+             next_proc->pid, next_proc->trapframe->epc);
+      found = 1;
+      release(&next_proc->lock);
+      break;
+    }
+    release(&next_proc->lock);
+  }
+  
+  if (!found) {
+    printf("Next runnable process pid is -1 and user pc is 0x0\n");
+  }
+  
+  // 调用现有的yield函数让出CPU
+  yield();
   return 0;
 }

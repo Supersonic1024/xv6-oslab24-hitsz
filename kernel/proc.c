@@ -332,11 +332,41 @@ void exit(int status) {
   struct proc *original_parent = p->parent;
   release(&p->lock);
 
+  //new added: print parent
+  if (original_parent) {
+    acquire(&original_parent->lock);
+    static char *states[] = {
+      [UNUSED] "unused", [SLEEPING] "sleep", [RUNNABLE] "runble", 
+      [RUNNING] "run", [ZOMBIE] "zombie"};
+    char *parent_state = states[original_parent->state] ? states[original_parent->state] : "???";
+    
+    exit_info("proc %d exit, parent pid %d, name %s, state %s\n",
+      p->pid, original_parent->pid, original_parent->name, parent_state);
+    release(&original_parent->lock);
+  }
   // we need the parent's lock in order to wake it up from wait().
   // the parent-then-child rule says we have to lock it first.
   acquire(&original_parent->lock);
 
   acquire(&p->lock);
+
+  //new added: print children
+  int child_num = 0;
+  struct proc *child;
+  for (child = proc; child < &proc[NPROC]; child++) {
+    if (child->parent == p) {
+      acquire(&child->lock);
+      static char *states[] = {
+        [UNUSED] "unused", [SLEEPING] "sleep", [RUNNABLE] "runble", 
+        [RUNNING] "run", [ZOMBIE] "zombie"};
+      char *child_state = states[child->state] ? states[child->state] : "???";    
+    
+      exit_info("proc %d exit, child %d, pid %d, name %s, state %s\n", 
+        p->pid, child_num, child->pid, child->name, child_state);
+      release(&child->lock);
+      child_num++;
+    }
+  }
 
   // Give any children to init.
   reparent(p);
@@ -356,7 +386,7 @@ void exit(int status) {
 
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
-int wait(uint64 addr) {
+int wait(uint64 addr, int flags) {
   struct proc *np;
   int havekids, pid;
   struct proc *p = myproc();
@@ -400,6 +430,10 @@ int wait(uint64 addr) {
       return -1;
     }
 
+    if(flags ==1) {
+      release(&p->lock);
+      return -1;
+    }
     // Wait for a child to exit.
     sleep(p, &p->lock);  // DOC: wait-sleep
   }
