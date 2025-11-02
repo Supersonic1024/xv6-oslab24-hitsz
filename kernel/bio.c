@@ -79,55 +79,61 @@ bget(uint dev, uint blockno)
       return b;
     }
   }
-
-  // Not cached.
-  // Recycle the least recently used (LRU) unused buffer.
-  for(b = bcache.head[i].prev; b != &bcache.head[i]; b = b->prev){
-    if(b->refcnt == 0) {
-      b->dev = dev;
-      b->blockno = blockno;
-      b->valid = 0;
-      b->refcnt = 1;
-      release(&bcache.lock[i]);
-      acquiresleep(&b->lock);
-      return b;
-    }
-  }
-  // No unused buffer in current bucket, search other buckets
   release(&bcache.lock[i]);
   
   // Search all buckets for an unused buffer
   for(int j = 0; j < NBUCKET; j++) {
-    if(j == i) continue;
-    
-    acquire(&bcache.lock[j]);
-    
-    // Look for unused buffer in this bucket
-    for(b = bcache.head[j].prev; b != &bcache.head[j]; b = b->prev){
-      if(b->refcnt == 0) {
-        // Remove from current bucket
-        b->prev->next = b->next;
-        b->next->prev = b->prev;
-        
-        release(&bcache.lock[j]);
-        
-        // Add to target bucket
-        acquire(&bcache.lock[i]);
-        b->dev = dev;
-        b->blockno = blockno;
-        b->valid = 0;
-        b->refcnt = 1;
-        b->next = bcache.head[i].next;
-        b->prev = &bcache.head[i];
-        bcache.head[i].next->prev = b;
-        bcache.head[i].next = b;
-        release(&bcache.lock[i]);
-        
-        acquiresleep(&b->lock);
-        return b;
-      }
+    if (j == i) continue;
+    int first, second;
+    //按照固定的全局顺序获取锁
+    if (i < j) {
+      first = i;
+      second = j;
+    } else { //i > j
+      first = j;
+      second = i;
     }
-    release(&bcache.lock[j]);
+    acquire(&bcache.lock[first]);
+    acquire(&bcache.lock[second]);
+
+  // Not cached.
+  // 重新检查目标桶（可能其他线程已经缓存了）
+  for(b = bcache.head[i].next; b != &bcache.head[i]; b = b->next){
+    if(b->dev == dev && b->blockno == blockno){ //发现已被缓存
+      b->refcnt++;
+      release(&bcache.lock[second]);
+      release(&bcache.lock[first]);
+      acquiresleep(&b->lock);
+      return b; //直接使用已缓存的块
+    }
+  }
+
+  // 在当前桶j中寻找空闲缓冲区
+  for(b = bcache.head[j].prev; b != &bcache.head[j]; b = b->prev){
+    if(b->refcnt == 0) {
+      // Remove from current bucket
+      b->prev->next = b->next;
+      b->next->prev = b->prev;
+      
+      // 插入到桶i
+      b->next = bcache.head[i].next;
+      b->prev = &bcache.head[i];
+      bcache.head[i].next->prev = b;
+      bcache.head[i].next = b;
+        
+      b->dev = dev;
+      b->blockno = blockno;
+      b->valid = 0;
+      b->refcnt = 1;
+      
+      release(&bcache.lock[second]);
+      release(&bcache.lock[first]);
+      acquiresleep(&b->lock);
+      return b;
+    }
+  }
+  release(&bcache.lock[second]);
+  release(&bcache.lock[first]);
   }
   panic("bget: no buffers");
 }
